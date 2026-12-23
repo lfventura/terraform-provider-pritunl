@@ -24,7 +24,8 @@ test:
 	./tools/wait-for-mongo.sh tf_pritunl_acc_test 60
 
 	# enables an api access for the pritunl user, updates an api token and secret
-	@docker exec -i tf_pritunl_acc_test mongo pritunl < ./tools/mongo.js
+	@chmod +x ./tools/enable-api.sh
+	./tools/enable-api.sh tf_pritunl_acc_test 60
 
 	# Wait for Pritunl web server
 	@chmod +x ./tools/wait-for-it.sh
