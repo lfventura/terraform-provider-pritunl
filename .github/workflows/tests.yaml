@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.26"
+          # the runner image may carry an older patch release
+          check-latest: true
       - run: go vet ./...
       # the acceptance tests skip themselves without TF_ACC
       - run: go test -count 1 ./...
@@ -40,4 +42,6 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: "1.26"
+          # the runner image may carry an older patch release
+          check-latest: true
       - run: make test PRITUNL_IMAGE=ghcr.io/jippi/docker-pritunl:${{ matrix.pritunl }} PRITUNL_OVPN_DCO=${{ matrix.ovpn_dco }}
