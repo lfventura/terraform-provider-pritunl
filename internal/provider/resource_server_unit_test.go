@@ -29,6 +29,23 @@ func TestValidateOvpnDco(t *testing.T) {
 	}
 }
 
+func TestValidateSsoWebauth(t *testing.T) {
+	cases := []struct {
+		ssoWebauth, ssoAuth, wantErr bool
+	}{
+		{true, false, true},
+		{true, true, false},
+		{false, true, false},
+		{false, false, false},
+	}
+	for _, c := range cases {
+		err := validateSsoWebauth(c.ssoWebauth, c.ssoAuth)
+		if (err != nil) != c.wantErr {
+			t.Errorf("sso_webauth=%v sso_auth=%v: got error %v, want error %v", c.ssoWebauth, c.ssoAuth, err, c.wantErr)
+		}
+	}
+}
+
 func TestServerStatus(t *testing.T) {
 	for in, want := range map[string]string{"pending": "offline", "offline": "offline", "online": "online"} {
 		if got := serverStatus(in); got != want {

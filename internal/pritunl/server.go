@@ -66,8 +66,10 @@ type Server struct {
 	GeoSort          bool     `json:"geo_sort,omitempty"`
 	// OvpnDco is always written, so every request states the offload; a key
 	// the request leaves out reaches the backend as false through pritunl-web
-	OvpnDco bool   `json:"ovpn_dco"`
-	Status  string `json:"status,omitempty"`
+	OvpnDco bool `json:"ovpn_dco"`
+	// SsoWebauth is always written, for the same reason
+	SsoWebauth bool   `json:"sso_webauth"`
+	Status     string `json:"status,omitempty"`
 	// Uptime is the number of seconds since the running start of the server
 	// began, as Pritunl reports it; zero while the server is not online. It is
 	// read only and never sent.

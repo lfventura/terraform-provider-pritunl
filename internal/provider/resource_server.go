@@ -201,6 +201,12 @@ func resourceServer() *schema.Resource {
 				Optional:    true,
 				Description: "Require client to authenticate with single sign-on provider on each connection using web browser. Requires client to have access to Pritunl web server port and running updated Pritunl Client. Single sign-on provider must already be configured for this feature to work properly",
 			},
+			"sso_webauth": {
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Default:     false,
+				Description: "Let OpenVPN clients other than the Pritunl Client complete the single sign-on of `sso_auth`, Pritunl's \"Single Sign-On Mobile Support\" option: a client that announces web authentication support (`IV_SSO` with `webauth`) receives a `WEB_AUTH` request and signs in on the browser. Requires `sso_auth = true`. With `device_auth = true`, clients other than the Pritunl Client are still refused, since they have no device token. The option exists from Pritunl 1.34.4763.45; on an older instance, an apply that turns it on fails. Defaults to `false`, so an option turned on by hand and not declared here shows as a change to `false` on the next plan.",
+			},
 			"otp_auth": {
 				Type:        schema.TypeBool,
 				Required:    false,
@@ -574,6 +580,7 @@ func resourceReadServer(ctx context.Context, d *schema.ResourceData, meta interf
 	d.Set("network_wg", server.NetworkWG)
 	d.Set("port_wg", server.PortWG)
 	d.Set("sso_auth", server.SsoAuth)
+	d.Set("sso_webauth", server.SsoWebauth)
 	d.Set("otp_auth", server.OtpAuth)
 	d.Set("device_auth", server.DeviceAuth)
 	d.Set("dynamic_firewall", server.DynamicFirewall)
@@ -700,6 +707,7 @@ func resourceCreateServer(ctx context.Context, d *schema.ResourceData, meta inte
 		"network_wg":         d.Get("network_wg"),
 		"port_wg":            d.Get("port_wg"),
 		"sso_auth":           d.Get("sso_auth"),
+		"sso_webauth":        d.Get("sso_webauth"),
 		"otp_auth":           d.Get("otp_auth"),
 		"device_auth":        d.Get("device_auth"),
 		"dynamic_firewall":   d.Get("dynamic_firewall"),
@@ -819,6 +827,10 @@ func resourceCreateServer(ctx context.Context, d *schema.ResourceData, meta inte
 		return diag.FromErr(err)
 	}
 
+	if err := checkSsoWebauthTaken(apiClient, d.Id(), d.Get("sso_webauth").(bool)); err != nil {
+		return diag.FromErr(err)
+	}
+
 	return resourceReadServer(ctx, d, meta)
 }
 
@@ -873,6 +885,10 @@ func resourceUpdateServer(ctx context.Context, d *schema.ResourceData, meta inte
 
 	if d.HasChange("sso_auth") {
 		server.SsoAuth = d.Get("sso_auth").(bool)
+	}
+
+	if d.HasChange("sso_webauth") {
+		server.SsoWebauth = d.Get("sso_webauth").(bool)
 	}
 
 	if d.HasChange("otp_auth") {
@@ -1138,6 +1154,12 @@ func resourceUpdateServer(ctx context.Context, d *schema.ResourceData, meta inte
 		}
 	}
 
+	if d.HasChange("sso_webauth") {
+		if err := checkSsoWebauthTaken(apiClient, d.Id(), d.Get("sso_webauth").(bool)); err != nil {
+			return diag.FromErr(err)
+		}
+	}
+
 	return resourceReadServer(ctx, d, meta)
 }
 
@@ -1155,7 +1177,25 @@ func resourceDeleteServer(ctx context.Context, d *schema.ResourceData, meta inte
 }
 
 func customizeDiffServer(_ context.Context, d *schema.ResourceDiff, _ interface{}) error {
-	return validateOvpnDco(d.Get("ovpn_dco").(bool), d.Get("cipher").(string))
+	if err := validateOvpnDco(d.Get("ovpn_dco").(bool), d.Get("cipher").(string)); err != nil {
+		return err
+	}
+
+	// an sso_auth not known yet reads as false here
+	if !d.NewValueKnown("sso_auth") {
+		return nil
+	}
+
+	return validateSsoWebauth(d.Get("sso_webauth").(bool), d.Get("sso_auth").(bool))
+}
+
+// validateSsoWebauth rejects the web authentication without the single
+// sign-on: Pritunl then ignores it and lets the client in with no sign-on.
+func validateSsoWebauth(ssoWebauth, ssoAuth bool) error {
+	if ssoWebauth && !ssoAuth {
+		return fmt.Errorf("sso_webauth = true requires sso_auth = true: Pritunl ignores it on a server without single sign-on")
+	}
+	return nil
 }
 
 // validateOvpnDco rejects the data channel offload with no cipher: the
@@ -1190,6 +1230,23 @@ func checkOvpnDcoTaken(apiClient pritunl.Client, serverId string, want bool) err
 	}
 	if !server.OvpnDco {
 		return fmt.Errorf("Pritunl did not keep ovpn_dco = true: the instance has no Data Channel Offload option, which Pritunl has from version 1.32.4567.52")
+	}
+	return nil
+}
+
+// checkSsoWebauthTaken reads the server back after a write that turned the web
+// authentication on: a Pritunl without the option ignores the key and keeps
+// it off.
+func checkSsoWebauthTaken(apiClient pritunl.Client, serverId string, want bool) error {
+	if !want {
+		return nil
+	}
+	server, err := apiClient.GetServer(serverId)
+	if err != nil {
+		return err
+	}
+	if !server.SsoWebauth {
+		return fmt.Errorf("Pritunl did not keep sso_webauth = true: the instance has no Single Sign-On Mobile Support option, which Pritunl has from version 1.34.4763.45")
 	}
 	return nil
 }

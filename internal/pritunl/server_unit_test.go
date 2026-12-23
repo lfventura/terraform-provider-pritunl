@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// The request body states ovpn_dco for both values, false included.
-func TestServerMarshalJSONWritesOvpnDcoFalse(t *testing.T) {
+// The request body states these options for both values, false included.
+func TestServerMarshalJSONWritesFalseOptions(t *testing.T) {
 	for _, want := range []bool{true, false} {
-		data, err := (&Server{Name: "s", OvpnDco: want}).MarshalJSON()
+		data, err := (&Server{Name: "s", OvpnDco: want, SsoWebauth: want}).MarshalJSON()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -16,12 +16,14 @@ func TestServerMarshalJSONWritesOvpnDcoFalse(t *testing.T) {
 		if err := json.Unmarshal(data, &body); err != nil {
 			t.Fatal(err)
 		}
-		got, ok := body["ovpn_dco"]
-		if !ok {
-			t.Fatalf("ovpn_dco=%v: the key is missing from %s", want, data)
-		}
-		if got != want {
-			t.Errorf("ovpn_dco: got %v, want %v", got, want)
+		for _, key := range []string{"ovpn_dco", "sso_webauth"} {
+			got, ok := body[key]
+			if !ok {
+				t.Fatalf("%s=%v: the key is missing from %s", key, want, data)
+			}
+			if got != want {
+				t.Errorf("%s: got %v, want %v", key, got, want)
+			}
 		}
 	}
 }
