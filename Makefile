@@ -7,6 +7,8 @@ PRITUNL_IMAGE ?= ghcr.io/jippi/docker-pritunl:1.32.4469.94
 # Whether that version has the server option ovpn_dco ("true" or "false");
 # empty lets the tests ask the instance
 PRITUNL_OVPN_DCO ?=
+# The same for the server option sso_webauth
+PRITUNL_SSO_WEBAUTH ?=
 
 .PHONY: test
 test:
@@ -43,6 +45,7 @@ test:
 	PRITUNL_TOKEN=tfacctest_token \
 	PRITUNL_SECRET=tfacctest_secret \
 	PRITUNL_OVPN_DCO="$(PRITUNL_OVPN_DCO)" \
+	PRITUNL_SSO_WEBAUTH="$(PRITUNL_SSO_WEBAUTH)" \
 	PRITUNL_ACC_CONTAINER=tf_pritunl_acc_test \
 	go test -v -cover -count 1 -timeout 20m ./internal/provider
 

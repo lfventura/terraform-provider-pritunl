@@ -11,6 +11,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
+	"github.com/lfventura/terraform-provider-pritunl/internal/pritunl"
 )
 
 func TestAccPritunlServer(t *testing.T) {
@@ -455,6 +456,74 @@ func TestAccPritunlServer(t *testing.T) {
 		})
 	})
 
+	t.Run("sso_webauth turns on, survives another update, turns off and needs sso_auth", func(t *testing.T) {
+		serverName := "tfacc-server-webauth"
+
+		if !testPritunlHasSsoWebauth(t) {
+			// a Pritunl older than the option ignores the key: the apply
+			// fails instead of leaving a diff that never converges
+			resource.Test(t, resource.TestCase{
+				PreCheck:          func() { preCheck(t) },
+				ProviderFactories: providerFactories,
+				CheckDestroy:      testPritunlServerDestroy,
+				Steps: []resource.TestStep{
+					{
+						Config:      testPritunlServerConfigWithSsoWebauth(serverName, true, true, false),
+						ExpectError: regexp.MustCompile(`Pritunl did not keep sso_webauth = true`),
+					},
+				},
+			})
+			return
+		}
+
+		resource.Test(t, resource.TestCase{
+			PreCheck:          func() { preCheck(t) },
+			ProviderFactories: providerFactories,
+			CheckDestroy:      testPritunlServerDestroy,
+			Steps: []resource.TestStep{
+				{
+					Config: testPritunlServerConfigWithSsoWebauth(serverName, true, true, false),
+					Check: resource.ComposeTestCheckFunc(
+						resource.TestCheckResourceAttr("pritunl_server.test", "sso_webauth", "true"),
+						resource.TestCheckResourceAttr("pritunl_server.test", "debug", "false"),
+						testPritunlServerLiveSsoWebauth("pritunl_server.test", true),
+					),
+				},
+				importStep("pritunl_server.test"),
+				// an update of another attribute keeps it on
+				{
+					Config: testPritunlServerConfigWithSsoWebauth(serverName, true, true, true),
+					Check: resource.ComposeTestCheckFunc(
+						resource.TestCheckResourceAttr("pritunl_server.test", "sso_webauth", "true"),
+						resource.TestCheckResourceAttr("pritunl_server.test", "debug", "true"),
+						testPritunlServerLiveSsoWebauth("pritunl_server.test", true),
+					),
+				},
+				{
+					Config: testPritunlServerConfigWithSsoWebauth(serverName, true, false, true),
+					Check: resource.ComposeTestCheckFunc(
+						resource.TestCheckResourceAttr("pritunl_server.test", "sso_webauth", "false"),
+						resource.TestCheckResourceAttr("pritunl_server.test", "debug", "true"),
+						testPritunlServerLiveSsoWebauth("pritunl_server.test", false),
+					),
+				},
+				// turned on by an update, not only by a create
+				{
+					Config: testPritunlServerConfigWithSsoWebauth(serverName, true, true, true),
+					Check: resource.ComposeTestCheckFunc(
+						resource.TestCheckResourceAttr("pritunl_server.test", "sso_webauth", "true"),
+						resource.TestCheckResourceAttr("pritunl_server.test", "debug", "true"),
+						testPritunlServerLiveSsoWebauth("pritunl_server.test", true),
+					),
+				},
+				{
+					Config:      testPritunlServerConfigWithSsoWebauth(serverName, false, true, true),
+					ExpectError: regexp.MustCompile(`sso_webauth = true requires sso_auth = true`),
+				},
+			},
+		})
+	})
+
 	t.Run("creates a server with an attached organization", func(t *testing.T) {
 		serverName := "tfacc-server1"
 		orgName := "tfacc-org1"
@@ -857,42 +926,67 @@ func testPritunlServerConfigWithOvpnDco(name string, ovpnDco bool, cipher string
 	`, name, ovpnDco, cipher)
 }
 
+func testPritunlServerConfigWithSsoWebauth(name string, ssoAuth, ssoWebauth, debug bool) string {
+	return fmt.Sprintf(`
+		resource "pritunl_server" "test" {
+			name        = "%[1]s"
+			sso_auth    = %[2]v
+			sso_webauth = %[3]v
+			debug       = %[4]v
+		}
+	`, name, ssoAuth, ssoWebauth, debug)
+}
+
 // testPritunlHasOvpnDco tells whether the instance under test has the Data
-// Channel Offload option. PRITUNL_OVPN_DCO, when set, states it: the probe
+// Channel Offload option.
+func testPritunlHasOvpnDco(t *testing.T) bool {
+	t.Helper()
+	return testPritunlHasServerOption(t, "ovpn_dco", "PRITUNL_OVPN_DCO", func(s *pritunl.Server) bool { return s.OvpnDco })
+}
+
+// testPritunlHasSsoWebauth tells whether the instance under test has the
+// Single Sign-On Mobile Support option.
+func testPritunlHasSsoWebauth(t *testing.T) bool {
+	t.Helper()
+	return testPritunlHasServerOption(t, "sso_webauth", "PRITUNL_SSO_WEBAUTH", func(s *pritunl.Server) bool { return s.SsoWebauth })
+}
+
+// testPritunlHasServerOption tells whether the instance under test has a
+// server option. The environment variable, when set, states it: the probe
 // shares CreateServer with the resource, so a CreateServer that drops the
 // field would otherwise make an instance with the option look like one
 // without it. Unset, the probe answers alone.
-func testPritunlHasOvpnDco(t *testing.T) bool {
+func testPritunlHasServerOption(t *testing.T, key, env string, value func(*pritunl.Server) bool) bool {
 	t.Helper()
-	probed := testPritunlProbeOvpnDco(t)
-	expected := os.Getenv("PRITUNL_OVPN_DCO")
+	probed := testPritunlProbeServerOption(t, key, value)
+	expected := os.Getenv(env)
 	if expected == "" {
 		return probed
 	}
 	want, err := strconv.ParseBool(expected)
 	if err != nil {
-		t.Fatalf("PRITUNL_OVPN_DCO=%q is not a boolean", expected)
+		t.Fatalf("%s=%q is not a boolean", env, expected)
 	}
 	if probed != want {
-		t.Fatalf("PRITUNL_OVPN_DCO=%v, but a server created with ovpn_dco = true reads back %v", want, probed)
+		t.Fatalf("%s=%v, but a server created with %s = true reads back %v", env, want, key, probed)
 	}
 	return want
 }
 
-// testPritunlProbeOvpnDco creates a server with the option on, reads it back
-// and deletes it.
-func testPritunlProbeOvpnDco(t *testing.T) bool {
+// testPritunlProbeServerOption creates a server with the option on, reads it
+// back and deletes it.
+func testPritunlProbeServerOption(t *testing.T, key string, value func(*pritunl.Server) bool) bool {
 	t.Helper()
 	if os.Getenv(resource.EnvTfAcc) == "" {
 		t.Skipf("acceptance tests skipped unless env '%s' set", resource.EnvTfAcc)
 	}
 	preCheck(t)
 	server, err := testClient.CreateServer(map[string]interface{}{
-		"name":     "tfacc-dco-probe",
+		"name":     "tfacc-option-probe",
 		"protocol": "udp",
 		"cipher":   "aes256",
 		"hash":     "sha1",
-		"ovpn_dco": true,
+		key:        true,
 	})
 	if err != nil {
 		t.Fatalf("probe server: %s", err)
@@ -906,7 +1000,26 @@ func testPritunlProbeOvpnDco(t *testing.T) bool {
 	if err != nil {
 		t.Fatalf("probe server: %s", err)
 	}
-	return read.OvpnDco
+	return value(read)
+}
+
+// testPritunlServerLiveSsoWebauth reads the server from the API, as
+// testPritunlServerLiveOvpnDco does.
+func testPritunlServerLiveSsoWebauth(name string, want bool) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[name]
+		if !ok {
+			return fmt.Errorf("%s is not in the state", name)
+		}
+		server, err := testClient.GetServer(rs.Primary.ID)
+		if err != nil {
+			return err
+		}
+		if server.SsoWebauth != want {
+			return fmt.Errorf("sso_webauth in Pritunl is %v, want %v", server.SsoWebauth, want)
+		}
+		return nil
+	}
 }
 
 // testPritunlServerLiveOvpnDco reads the server from the API, so a value the
