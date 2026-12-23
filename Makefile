@@ -23,7 +23,7 @@ test:
 	@chmod +x ./tools/wait-for-mongo.sh
 	./tools/wait-for-mongo.sh tf_pritunl_acc_test 60
 
-	# enables an api access for the pritunl user, updates an api token and secret
+	# enables an api access for the pritunl user, updates an api token and secret, restarts Pritunl
 	@chmod +x ./tools/enable-api.sh
 	./tools/enable-api.sh tf_pritunl_acc_test 60
 
