@@ -70,6 +70,18 @@ type Server struct {
 	// SsoWebauth is always written, for the same reason
 	SsoWebauth bool   `json:"sso_webauth"`
 	Status     string `json:"status,omitempty"`
+	// The options below have no attribute in the resource. They are read and
+	// sent back as they were: pritunl-web turns a key the request leaves out
+	// into a zero value, so an update without them would reset what was set
+	// in the web console.
+	HideOvpn       bool `json:"hide_ovpn,omitempty"`
+	BypassSsoAuth  bool `json:"bypass_sso_auth,omitempty"`
+	ForceConnect   bool `json:"force_connect,omitempty"`
+	RouteDns       bool `json:"route_dns,omitempty"`
+	PingIntervalWG int  `json:"ping_interval_wg,omitempty"`
+	PingTimeoutWG  int  `json:"ping_timeout_wg,omitempty"`
+	Fragment       int  `json:"fragment,omitempty"`
+	Multihome      bool `json:"multihome,omitempty"`
 	// Uptime is the number of seconds since the running start of the server
 	// began, as Pritunl reports it; zero while the server is not online. It is
 	// read only and never sent.

@@ -524,6 +524,29 @@ func TestAccPritunlServer(t *testing.T) {
 		})
 	})
 
+	t.Run("an update keeps the options set in the web console that the resource does not manage", func(t *testing.T) {
+		serverName := "tfacc-server-unmanaged"
+
+		resource.Test(t, resource.TestCase{
+			PreCheck:          func() { preCheck(t) },
+			ProviderFactories: providerFactories,
+			CheckDestroy:      testPritunlServerDestroy,
+			Steps: []resource.TestStep{
+				{
+					Config: testPritunlServerConfigWithDebug(serverName, false),
+					Check:  testPritunlServerSetUnmanagedOptions("pritunl_server.test"),
+				},
+				{
+					Config: testPritunlServerConfigWithDebug(serverName, true),
+					Check: resource.ComposeTestCheckFunc(
+						resource.TestCheckResourceAttr("pritunl_server.test", "debug", "true"),
+						testPritunlServerHasUnmanagedOptions("pritunl_server.test"),
+					),
+				},
+			},
+		})
+	})
+
 	t.Run("creates a server with an attached organization", func(t *testing.T) {
 		serverName := "tfacc-server1"
 		orgName := "tfacc-org1"
@@ -1310,4 +1333,65 @@ func testPritunlServerDestroy(s *terraform.State) error {
 		}
 	}
 	return nil
+}
+
+// testPritunlServerConfigWithDebug declares a server with device
+// authentication, which Pritunl requires to bypass the single sign-on.
+func testPritunlServerConfigWithDebug(name string, debug bool) string {
+	return fmt.Sprintf(`
+		resource "pritunl_server" "test" {
+			name        = "%[1]s"
+			device_auth = true
+			debug       = %[2]v
+		}
+	`, name, debug)
+}
+
+// testPritunlServerSetUnmanagedOptions sets, outside Terraform, the options
+// the resource has no attribute for.
+func testPritunlServerSetUnmanagedOptions(name string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[name]
+		if !ok {
+			return fmt.Errorf("%s is not in the state", name)
+		}
+		server, err := testClient.GetServer(rs.Primary.ID)
+		if err != nil {
+			return err
+		}
+		server.HideOvpn = true
+		server.BypassSsoAuth = true
+		server.ForceConnect = true
+		server.RouteDns = true
+		server.Multihome = true
+		server.PingIntervalWG = 45
+		server.PingTimeoutWG = 200
+		server.Fragment = 1300
+		if err := testClient.UpdateServer(rs.Primary.ID, server); err != nil {
+			return err
+		}
+		return testPritunlServerHasUnmanagedOptions(name)(s)
+	}
+}
+
+// testPritunlServerHasUnmanagedOptions reads the server from the API and
+// checks the values testPritunlServerSetUnmanagedOptions sets.
+func testPritunlServerHasUnmanagedOptions(name string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[name]
+		if !ok {
+			return fmt.Errorf("%s is not in the state", name)
+		}
+		server, err := testClient.GetServer(rs.Primary.ID)
+		if err != nil {
+			return err
+		}
+		if !server.HideOvpn || !server.BypassSsoAuth || !server.ForceConnect || !server.RouteDns || !server.Multihome ||
+			server.PingIntervalWG != 45 || server.PingTimeoutWG != 200 || server.Fragment != 1300 {
+			return fmt.Errorf("Pritunl did not keep the options the resource does not manage: hide_ovpn=%v bypass_sso_auth=%v force_connect=%v route_dns=%v multihome=%v ping_interval_wg=%d ping_timeout_wg=%d fragment=%d",
+				server.HideOvpn, server.BypassSsoAuth, server.ForceConnect, server.RouteDns, server.Multihome,
+				server.PingIntervalWG, server.PingTimeoutWG, server.Fragment)
+		}
+		return nil
+	}
 }
