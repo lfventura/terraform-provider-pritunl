@@ -27,3 +27,45 @@ func TestServerMarshalJSONWritesFalseOptions(t *testing.T) {
 		}
 	}
 }
+
+// An update sends the server as it was read, so an option the resource does
+// not manage has to be in the request with the value Pritunl reported.
+func TestServerKeepsTheOptionsItDoesNotManage(t *testing.T) {
+	want := map[string]interface{}{
+		"hide_ovpn":        true,
+		"bypass_sso_auth":  true,
+		"force_connect":    true,
+		"route_dns":        true,
+		"multihome":        true,
+		"ping_interval_wg": float64(45),
+		"ping_timeout_wg":  float64(200),
+		"fragment":         float64(1300),
+	}
+	data, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var server Server
+	if err := json.Unmarshal(data, &server); err != nil {
+		t.Fatal(err)
+	}
+
+	server.Debug = true
+	if data, err = server.MarshalJSON(); err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]interface{}
+	if err := json.Unmarshal(data, &body); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range want {
+		if body[key] != value {
+			t.Errorf("%s: got %v, want %v", key, body[key], value)
+		}
+	}
+
+	// Pritunl reports an unset fragment as null
+	if err := json.Unmarshal([]byte(`{"fragment": null}`), &server); err != nil {
+		t.Fatal(err)
+	}
+}
