@@ -76,8 +76,8 @@ func resourceUpdateHost(ctx context.Context, d *schema.ResourceData, meta interf
 }
 
 // writeHostSettings overlays the configured settings on the ones the host
-// already carries and sends them together, so an unset attribute never
-// clears the other.
+// already carries and sends them together, so neither an unset attribute nor
+// a setting the resource does not manage is cleared.
 func writeHostSettings(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
 	apiClient := meta.(pritunl.Client)
 
@@ -89,10 +89,7 @@ func writeHostSettings(ctx context.Context, d *schema.ResourceData, meta interfa
 		return diag.FromErr(fmt.Errorf("host %s is gone from the instance", d.Id()))
 	}
 
-	update := pritunl.HostUpdate{
-		Name:          host.Name,
-		PublicAddress: host.PublicAddress,
-	}
+	update := host.Settings()
 	if v, ok := d.GetOk("name"); ok {
 		update.Name = v.(string)
 	}
